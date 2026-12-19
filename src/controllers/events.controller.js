@@ -1,13 +1,19 @@
 import {
   createEvent as createEventService,
-  deleteEvent as deleteEventService,
+  getEventById as getEventByIdService,
   getEvents,
   updateEvent as updateEventService,
+  updateEventStatus as updateEventStatusService,
 } from "../services/events.service.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 export const listEvents = asyncHandler(async (req, res) => {
   const payload = await getEvents(req.query);
+  res.status(200).json({ status: "success", ...payload });
+});
+
+export const getEventById = asyncHandler(async (req, res) => {
+  const payload = await getEventByIdService(req.params.id);
   res.status(200).json({ status: "success", payload });
 });
 
@@ -25,7 +31,11 @@ export const updateEvent = asyncHandler(async (req, res) => {
   res.status(200).json({ status: "success", payload });
 });
 
-export const deleteEvent = asyncHandler(async (req, res) => {
-  const payload = await deleteEventService(req.params.id, req.user);
+export const updateEventStatus = asyncHandler(async (req, res) => {
+  const payload = await updateEventStatusService(
+    req.params.id,
+    req.body,
+    req.user,
+  );
   res.status(200).json({ status: "success", payload });
 });

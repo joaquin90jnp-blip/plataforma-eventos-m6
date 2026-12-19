@@ -1,7 +1,21 @@
 import Event from "../models/Event.js";
 
-export async function findAll({ limit = 20, offset = 0 } = {}) {
-  return Event.find().sort({ date: 1 }).skip(offset).limit(limit).lean();
+/**
+ * Listado paginado con filtros y ordenamiento. Devuelve documentos planos
+ * (lean) y el total de coincidencias para calcular totalPages.
+ */
+export async function findPage({
+  filter = {},
+  sort = { date: 1 },
+  skip = 0,
+  limit = 20,
+} = {}) {
+  const [data, total] = await Promise.all([
+    Event.find(filter).sort(sort).skip(skip).limit(limit).lean(),
+    Event.countDocuments(filter),
+  ]);
+
+  return { data, total };
 }
 
 export async function findById(id) {
@@ -17,8 +31,4 @@ export async function updateById(id, data) {
     new: true,
     runValidators: true,
   });
-}
-
-export async function deleteById(id) {
-  return Event.findByIdAndDelete(id);
 }

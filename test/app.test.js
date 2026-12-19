@@ -46,7 +46,14 @@ describe("API", () => {
   it("GET /api/events responde lista vacía", async () => {
     const res = await request(app).get("/api/events");
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { status: "success", payload: [] });
+    assert.deepEqual(res.body, {
+      status: "success",
+      data: [],
+      page: 1,
+      limit: 20,
+      total: 0,
+      totalPages: 0,
+    });
   });
 
   it("una ruta inexistente responde 404 en JSON", async () => {

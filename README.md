@@ -9,9 +9,12 @@ la autenticación: login con bcrypt, JWT firmado con una clave secreta, cookie
 `HttpOnly`, ruta protegida `/current` y logout. La cuarta refactorizó esa
 autenticación con **Passport.js**: las estrategias `register`, `login` y
 `current` viven centralizadas en `src/config/passport.config.js`, sin cambiar el
-contrato externo de la API. Esta quinta pre-entrega suma **roles y
-autorización**: matriz de permisos, middleware reutilizable y validación de
-propiedad de los eventos, diferenciando 401 (sin sesión) de 403 (sin permiso).
+contrato externo de la API. La quinta sumó **roles y autorización**: matriz de
+permisos, middleware reutilizable y validación de propiedad de los eventos,
+diferenciando 401 (sin sesión) de 403 (sin permiso). Esta sexta pre-entrega
+completa la **entidad Events y su lógica de negocio**: CRUD sin borrado físico,
+estados y transiciones, validaciones en servicios, filtros combinables,
+paginación y ordenamiento del listado.
 
 ## Temática
 
@@ -84,16 +87,20 @@ variable falta o la conexión falla, el proceso termina con un mensaje claro.
 npm test
 ```
 
-Cubre salud y eventos (GET desde MongoDB), validación del puerto y de la
-conexión, JSON inválido, registro, login, JWT, cookie, ruta protegida y logout.
-Incluye 88 tests: registro y normalización de email, duplicados y rol forzado,
-contraseña hasheada, login correcto e incorrecto, mensaje genérico de
-credenciales, cookie `HttpOnly`/`SameSite=Lax`/`Max-Age`, `/current` con y sin
-cookie, token manipulado y expirado, logout, registro de las estrategias de
-Passport, autorización 401/403, creación de eventos por rol, ruta admin de
-usuarios, propiedad de eventos (organizer propio vs admin), errores 400 por
-datos inválidos, 404 por evento inexistente, paginación de eventos y
-validaciones de ambos modelos. Los tests levantan un MongoDB efímero con
+Cubre salud y eventos, validación del puerto y de la conexión, JSON inválido,
+registro, login, JWT, cookie, ruta protegida y logout. Incluye 119 tests:
+registro y normalización de email, duplicados y rol forzado, contraseña
+hasheada, login correcto e incorrecto, mensaje genérico de credenciales,
+cookie `HttpOnly`/`SameSite=Lax`/`Max-Age`, `/current` con y sin cookie, token
+manipulado y expirado, logout, estrategias de Passport, autorización 401/403,
+creación de eventos por rol, `organizer` tomado del JWT, propiedad de eventos
+(`organizer` propio vs `admin`), CRUD de eventos (`POST`, `GET`, `GET /:id`,
+`PUT`, `PATCH /:id/status`), rechazo de fecha pasada, capacidad `<= 0`, precio
+negativo y campos obligatorios, eventos cancelados inmutables, transiciones de
+estado, listado con filtros (`status`, `category`, `location`, `dateFrom`,
+`dateTo`), paginación (`page`, `limit`), ordenamiento (`sort`, `order`), 404 de
+evento inexistente, 405 en `DELETE`, validaciones de ambos modelos y el módulo
+de inscripciones. Los tests levantan un MongoDB efímero con
 `mongodb-memory-server`; no requieren una base local.
 
 El workflow `.github/workflows/tests.yml` corre la suite en cada push y pull
@@ -112,23 +119,28 @@ proyecto-eventos/
 │   │   └── passport.config.js      # estrategias register, login y current
 │   ├── routes/
 │   │   ├── health.router.js
-│   │   ├── events.router.js        # GET público; POST/PATCH/DELETE protegidos
+│   │   ├── events.router.js        # GET público; POST/PUT/PATCH protegidos por rol
+│   │   ├── inscriptions.router.js  # rutas de inscripciones (autenticadas)
 │   │   ├── sessions.router.js      # delega en Passport y logout directo
 │   │   └── users.router.js         # GET /api/users solo admin
 │   ├── controllers/
 │   │   ├── health.controller.js
-│   │   ├── events.controller.js
+│   │   ├── events.controller.js    # traduce request/response, sin reglas de negocio
+│   │   ├── inscriptions.controller.js
 │   │   ├── sessions.controller.js  # genera el JWT y setea/borra la cookie
 │   │   └── users.controller.js     # listado administrativo
 │   ├── services/
-│   │   ├── events.service.js       # validación de propiedad organizer/admin
+│   │   ├── events.service.js       # validaciones, permisos, filtros, estados y paginación
+│   │   ├── inscriptions.service.js
 │   │   ├── sessions.service.js     # helper de error duplicado de MongoDB
 │   │   └── users.service.js        # usuarios públicos para admin
 │   ├── repositories/
 │   │   ├── events.repository.js
+│   │   ├── inscriptions.repository.js
 │   │   └── users.repository.js
 │   ├── dao/
-│   │   ├── events.dao.js           # consultas Mongoose con paginación y CRUD
+│   │   ├── events.dao.js           # consultas Mongoose: filtros, sort, skip/limit y total
+│   │   ├── inscriptions.dao.js
 │   │   └── users.dao.js            # consultas Mongoose (incluye password para login)
 │   ├── models/
 │   │   ├── User.js                 # esquema, roles y serialización pública
@@ -154,6 +166,7 @@ proyecto-eventos/
 │   ├── events.test.js
 │   ├── hash.test.js
 │   ├── health.test.js
+│   ├── inscriptions.test.js
 │   ├── jwt.test.js
 │   ├── passport.test.js
 │   ├── register.test.js
@@ -168,10 +181,12 @@ proyecto-eventos/
 └── README.md
 ```
 
-Flujo de una petición: `routes` → `Passport` (estrategia) → `controllers` →
-`repositories` → `dao` → `models`. La ruta solo enruta y delega la
-autenticación; la estrategia valida y deja el usuario en `req.user`; el
-controller traduce HTTP; repository y dao acceden a los datos.
+Flujo de una petición: `routes` → `Passport` (estrategia) y `authorize` →
+`controllers` → `services` → `repositories` → `dao` → `models`. La ruta solo
+enruta y delega la autenticación; la estrategia valida y deja el usuario en
+`req.user`; el controller traduce HTTP sin reglas de negocio; el service
+concentra validaciones, permisos, filtros y transiciones; repository y dao
+acceden a los datos.
 
 ## Autenticación con Passport
 
@@ -209,10 +224,11 @@ nadie puede autoasignarse `organizer` o `admin` desde `POST /api/sessions/regist
 
 | Acción | `user` | `organizer` | `admin` |
 |--------|:------:|:-----------:|:-------:|
-| Consultar eventos publicados (`GET /api/events`) | ✅ | ✅ | ✅ |
+| Consultar eventos (`GET /api/events`, `GET /api/events/:id`) | ✅ | ✅ | ✅ |
 | Crear eventos (`POST /api/events`) | ❌ | ✅ | ✅ |
-| Modificar/cancelar eventos propios (`PATCH`/`DELETE /api/events/:id`) | ❌ | ✅ (solo propios) | ✅ (cualquiera) |
-| Modificar cualquier evento | ❌ | ❌ | ✅ |
+| Modificar eventos propios (`PUT /api/events/:id`) | ❌ | ✅ (solo propios) | ✅ (cualquiera) |
+| Cambiar estado de eventos propios (`PATCH /api/events/:id/status`) | ❌ | ✅ (solo propios) | ✅ (cualquiera) |
+| Eliminar eventos (`DELETE /api/events/:id`) | ❌ | ❌ | ❌ (405) |
 | Ver todos los usuarios (`GET /api/users`) | ❌ | ❌ | ✅ |
 
 ### Middlewares
@@ -233,12 +249,15 @@ La diferencia es deliberada:
 
 ### Propiedad de recursos
 
-Crear un evento toma el `organizer` del JWT, nunca del body. Para modificar o
-eliminar:
+Crear un evento toma el `organizer` del JWT, nunca del body. Para modificar
+(`PUT`) o cambiar el estado (`PATCH /:id/status`):
 
 - `organizer`: solo puede operar sobre eventos donde `organizer === req.user.id`.
 - `admin`: puede operar sobre cualquier evento.
-- Si un `organizer` intenta modificar un evento ajeno, recibe **403**.
+- Si un `organizer` intenta modificar o cambiar el estado de un evento ajeno,
+  recibe **403**.
+- Los eventos no se eliminan físicamente: `DELETE /api/events/:id` responde
+  **405**. Cancelar es cambiar el estado a `cancelled`.
 
 ## Modelo User
 
@@ -259,36 +278,103 @@ El campo `password` tiene `select: false` y el modelo elimina la contraseña en
 | Campo         | Tipo     | Detalle                                                        |
 |---------------|----------|----------------------------------------------------------------|
 | `title`       | String   | Obligatorio, `trim`, entre 3 y 120 caracteres                  |
-| `description` | String   | Opcional, `trim`, máximo 2000 caracteres (default `""`)        |
-| `date`        | Date     | Obligatorio                                                    |
-| `capacity`    | Number   | Obligatorio, entero mayor o igual a 1 (cupo total)             |
-| `location`    | String   | Opcional, `trim`, máximo 200 caracteres (default `""`)         |
-| `status`      | String   | `draft` \| `published` \| `cancelled`; por defecto `draft`     |
-| `organizer`   | ObjectId | Referencia opcional a `User` (quién organiza)                  |
+| `description` | String   | Obligatorio, `trim`, máximo 2000 caracteres                    |
+| `category`    | String   | Obligatorio, `trim`, máximo 80 caracteres                      |
+| `date`        | Date     | Obligatorio; al crear no puede ser pasada                      |
+| `location`    | String   | Obligatorio, `trim`, máximo 200 caracteres                     |
+| `capacity`    | Number   | Obligatorio, entero mayor a 0 (`capacity > 0`)                 |
+| `price`       | Number   | `>= 0`; por defecto `0`                                        |
+| `status`      | String   | `draft` \| `published` \| `cancelled` \| `finished`; default `draft` |
+| `organizer`   | ObjectId | Obligatorio, referencia (`ref: "User"`) a quien creó el evento |
 
-Los eventos se listan ordenados por `date` ascendente, con un índice
-`{ date: 1 }` que evita ordenar en memoria. El listado pagina con `limit`
-(1-100, por defecto 20) y `offset` (por defecto 0). La respuesta usa
-`toPublicEvent`, que expone `id`, `title`, `description`, `date` (ISO 8601),
-`capacity`, `location`, `status` y `organizer` (id o `null`).
+`toPublicEvent` expone `id`, `title`, `description`, `category`, `date`
+(ISO 8601), `location`, `capacity`, `price`, `status` y `organizer` (id). El
+`organizer` nunca se guarda embebido: es un `ObjectId` que referencia a `User`.
 
 ### Decisiones de modelado
 
 - **Inscripciones como colección aparte**: no se guardan embebidas en `Event`.
   Un evento puede tener muchas inscripciones y la lista crecería sin límite
-  (límite de 16 MB por documento). La próxima entrega usará una colección
-  `inscriptions` con referencia a `Event` y `User`, e índice único
-  `(event, user)` para evitar duplicados.
+  (límite de 16 MB por documento). Se usa una colección `inscriptions` con
+  referencia a `Event` y `User`, e índice único `(event, user)` para evitar
+  duplicados.
 - **Cupos**: `capacity` es el total del evento. La cantidad de inscriptos se
-  calculará contando inscripciones, no duplicando un contador que pueda quedar
-  desincronizado. Si más adelante se necesita rendimiento, se puede agregar un
-  contador denormalizado con validación transaccional.
+  calcula contando inscripciones, no duplicando un contador que pueda quedar
+  desincronizado.
 - **Organizador por referencia**: `organizer` apunta a `User` en lugar de
-  copiar nombre/email; evita datos duplicados y permite usar el rol
-  `organizer` en la autorización.
-- **Estado del evento**: `draft` (borrador), `published` (visible) y
-  `cancelled` (cancelado). El listado público por ahora devuelve todos los
-  estados; la próxima entrega definirá el filtro según el rol que consulta.
+  copiar nombre/email; evita datos duplicados y permite validar propiedad.
+- **Estados**: `draft` (borrador), `published` (publicado), `cancelled`
+  (cancelado) y `finished` (finalizado). `cancelled` y `finished` son
+  terminales: no se modifican.
+
+## Eventos: reglas de negocio
+
+Todas las reglas viven en `src/services/events.service.js`; las rutas solo
+protegen por rol y los controllers solo traducen HTTP.
+
+- **Crear**: `organizer` se asigna desde `req.user.id`; si viene en el body se
+  ignora. `title`, `description`, `category`, `location` son obligatorios.
+  La `date` no puede ser pasada. `capacity` debe ser entero `> 0` y `price`
+  `>= 0`.
+- **Modificar (`PUT /:id`)**: solo el dueño o un `admin`. No se puede cambiar
+  el `status` por esta vía (usar `PATCH /:id/status`); si el body repite el
+  estado actual se ignora. El `organizer` nunca se cambia.
+- **Cambiar estado (`PATCH /:id/status`)**: solo el dueño o un `admin`.
+  Transiciones permitidas:
+  - `draft` → `published` | `cancelled`
+  - `published` → `draft` | `finished` | `cancelled`
+  - `finished` y `cancelled` → sin transiciones
+- **Publicar**: exige que la fecha del evento sea futura. No se puede publicar
+  un evento `finished` ni `cancelled`.
+- **Cancelar**: es cambiar el estado a `cancelled`. No se elimina el documento.
+  Un evento cancelado no puede modificarse por `PUT` ni cambiar de estado
+  (tampoco por un `admin`); no se implementa una excepción con justificación.
+- **Eliminación física**: prohibida. `DELETE /api/events/:id` responde `405`.
+- **Listado**: público, con filtros, paginación y ordenamiento; nunca devuelve
+  todos los eventos sin paginar.
+
+### Filtros, paginación y ordenamiento de `GET /api/events`
+
+| Parámetro  | Ejemplo              | Comportamiento                                         |
+|------------|----------------------|--------------------------------------------------------|
+| `status`   | `published`          | Estado exacto; valor fuera del enum → `400`            |
+| `category` | `workshop`           | Coincidencia exacta sin distinguir mayúsculas          |
+| `location` | `auditorio`          | Coincidencia parcial sin distinguir mayúsculas         |
+| `dateFrom` | `2027-06-01`         | Fecha mínima inclusiva (ISO o `YYYY-MM-DD`)            |
+| `dateTo`   | `2027-06-30`         | Fecha máxima inclusiva (un día `YYYY-MM-DD` incluye todo el día) |
+| `page`     | `2`                  | Página desde 1; por defecto `1`                        |
+| `limit`    | `5`                  | Tamaño 1-100; por defecto `20`                         |
+| `sort`     | `date` / `-date` / `price,-date` | Campos: `date`, `price`, `title`, `createdAt`; prefijo `-` descendente; por defecto `date` ascendente |
+| `order`    | `desc`               | Opcional: invierte el orden (`asc`/`desc`)             |
+
+Respuesta `200`:
+
+```json
+{
+  "status": "success",
+  "data": [
+    {
+      "id": "6690...",
+      "title": "Congreso Tech",
+      "description": "Backend y arquitectura",
+      "category": "workshop",
+      "date": "2027-11-15T18:00:00.000Z",
+      "location": "Auditorio",
+      "capacity": 100,
+      "price": 1500,
+      "status": "published",
+      "organizer": "665f2a..."
+    }
+  ],
+  "page": 2,
+  "limit": 5,
+  "total": 7,
+  "totalPages": 2
+}
+```
+
+Parámetros inválidos de paginación, ordenamiento, estado o rango de fechas
+responden `400`. `GET /api/events/:id` responde `404` si el evento no existe.
 
 ## Conexión a MongoDB
 
@@ -328,10 +414,12 @@ routes/*.router.js
 |--------|----------------------------|------------------------------------|--------------------------------------------------|
 | GET    | `/api/health`              | Estado del servidor                | Público: `200 {"status":"ok","message":"Servidor activo"}` |
 | GET    | `/api/health/ready`        | Readiness: conexión a MongoDB      | Público: `200` conectada / `503` sin base        |
-| GET    | `/api/events`              | Eventos persistidos, por fecha     | Público: `200 {"status":"success","payload":[...]}` |
+| GET    | `/api/events`              | Listado con filtros y paginación   | Público: `200 {"status":"success","data":[...],"page":1,"limit":20,"total":0,"totalPages":0}` |
+| GET    | `/api/events/:id`          | Detalle de un evento               | Público: `200` con `payload` / `404` si no existe |
 | POST   | `/api/events`              | Crear evento                       | `organizer`/`admin`: `201`; `user`: `403`; sin sesión: `401` |
-| PATCH  | `/api/events/:id`          | Modificar evento                   | Dueño o `admin`: `200`; ajeno: `403`             |
-| DELETE | `/api/events/:id`          | Eliminar evento                    | Dueño o `admin`: `200`; ajeno: `403`             |
+| PUT    | `/api/events/:id`          | Modificar datos del evento         | Dueño o `admin`: `200`; ajeno: `403`; cancelado: `400` |
+| PATCH  | `/api/events/:id/status`   | Publicar, cancelar o finalizar     | Dueño o `admin`: `200`; ajeno: `403`; cancelado/finalizado: `400` |
+| DELETE | `/api/events/:id`          | No permitido (sin borrado físico)  | `405` con `Allow: GET, HEAD, PUT`                |
 | GET    | `/api/users`               | Listar usuarios                    | Solo `admin`: `200`; autenticado sin rol: `403`; sin sesión: `401` |
 | GET    | `/api/sessions`            | Estructura inicial, sin auth       | Público: `200 {"status":"success","payload":[]}` |
 | POST   | `/api/sessions/register`   | Registro público de usuario        | Público: `201` con el usuario público            |
@@ -355,8 +443,14 @@ routes/*.router.js
   "payload": {
     "id": "6690...",
     "title": "Congreso Tech 2026",
-    "organizer": "665f2a...",
-    "status": "draft"
+    "description": "Backend y arquitectura",
+    "category": "workshop",
+    "date": "2027-11-15T18:00:00.000Z",
+    "location": "Auditorio",
+    "capacity": 100,
+    "price": 1500,
+    "status": "draft",
+    "organizer": "665f2a..."
   }
 }
 ```
@@ -525,9 +619,10 @@ Con el servidor y MongoDB activos:
 # Listar eventos persistidos (vacío si la base no tiene eventos)
 curl http://localhost:3000/api/events
 
-# Paginar: primeros 10 y luego los siguientes 10
-curl "http://localhost:3000/api/events?limit=10&offset=0"
-curl "http://localhost:3000/api/events?limit=10&offset=10"
+# Filtrar, paginar y ordenar
+curl "http://localhost:3000/api/events?status=published&category=workshop&page=2&limit=5"
+curl "http://localhost:3000/api/events?location=auditorio&dateFrom=2027-06-01&dateTo=2027-06-30&sort=date"
+curl "http://localhost:3000/api/events?sort=-price"
 
 # Readiness: confirma que MongoDB está conectada
 curl http://localhost:3000/api/health/ready
@@ -569,12 +664,26 @@ curl -i -X POST http://localhost:3000/api/sessions/login \
 # Crear evento con rol user (responde 403)
 curl -i -b cookies.txt -X POST http://localhost:3000/api/events \
   -H "Content-Type: application/json" \
-  -d '{"title":"Congreso Tech 2026","date":"2026-11-15T18:00:00Z","capacity":100}'
+  -d '{"title":"Congreso Tech 2026","description":"Backend y arquitectura","category":"workshop","date":"2027-11-15T18:00:00Z","location":"Auditorio","capacity":100,"price":1500}'
 
 # Sin cookie, cualquier ruta privada responde 401
 curl -i -X POST http://localhost:3000/api/events \
   -H "Content-Type: application/json" \
-  -d '{"title":"Congreso Tech 2026","date":"2026-11-15T18:00:00Z","capacity":100}'
+  -d '{"title":"Congreso Tech 2026","description":"Backend y arquitectura","category":"workshop","date":"2027-11-15T18:00:00Z","location":"Auditorio","capacity":100,"price":1500}'
+
+# Con cookie de organizer/admin: crear, publicar y cancelar
+curl -i -b cookies.txt -X POST http://localhost:3000/api/events \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Congreso Tech 2026","description":"Backend y arquitectura","category":"workshop","date":"2027-11-15T18:00:00Z","location":"Auditorio","capacity":100,"price":1500}'
+curl -i -b cookies.txt -X PUT http://localhost:3000/api/events/ID_DEL_EVENTO \
+  -H "Content-Type: application/json" \
+  -d '{"capacity":150}'
+curl -i -b cookies.txt -X PATCH http://localhost:3000/api/events/ID_DEL_EVENTO/status \
+  -H "Content-Type: application/json" \
+  -d '{"status":"published"}'
+curl -i -b cookies.txt -X PATCH http://localhost:3000/api/events/ID_DEL_EVENTO/status \
+  -H "Content-Type: application/json" \
+  -d '{"status":"cancelled"}'
 
 # Listar usuarios como admin (responde 200); como organizer/user, 403
 curl -i -b cookies.txt http://localhost:3000/api/users
@@ -621,8 +730,12 @@ El documento muestra un valor como
 - El rol del registro público es fijo (`user`); no se acepta desde el body.
 - La autorización se resuelve en `authorize.middleware.js` con roles permitidos;
   las rutas no comparan roles hardcodeados.
-- La creación de eventos toma `organizer` del JWT y la modificación/eliminación
-  valida propiedad: `organizer` solo lo propio, `admin` cualquiera.
+- La creación de eventos toma `organizer` del JWT; la modificación y el cambio
+  de estado validan propiedad: `organizer` solo lo propio, `admin` cualquiera.
+  Los eventos no se eliminan físicamente y los cancelados son inmutables.
+- Las validaciones de negocio de eventos (fechas, capacidad, precio, estados,
+  transiciones, filtros y paginación) viven en `events.service.js`, no en rutas
+  ni controllers; el acceso a datos queda en repository/DAO.
 - Se distingue **401** (sin sesión válida) de **403** (sesión válida sin
   permiso) y ninguno se responde como 500.
 - El email se normaliza y el índice único evita duplicados incluso ante dos
@@ -642,5 +755,6 @@ El documento muestra un valor como
 
 ## Próximas entregas
 
-Inscripciones, control de cupos, notificaciones, administración de roles desde
-la API y estrategias externas de Passport (Google, GitHub).
+Inscripciones y control de cupos (módulo en desarrollo), notificaciones,
+administración de roles desde la API y estrategias externas de Passport
+(Google, GitHub).

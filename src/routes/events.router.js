@@ -1,9 +1,10 @@
 import { Router } from "express";
 import {
   createEvent,
-  deleteEvent,
+  getEventById,
   listEvents,
   updateEvent,
+  updateEventStatus,
 } from "../controllers/events.controller.js";
 import { auth } from "../middlewares/auth.middleware.js";
 import { authorize } from "../middlewares/authorize.middleware.js";
@@ -15,18 +16,15 @@ router.get("/", listEvents);
 router.post("/", auth, authorize("organizer", "admin"), createEvent);
 router.all("/", methodNotAllowed(["GET", "HEAD", "POST"]));
 
+router.get("/:id", getEventById);
+router.put("/:id", auth, authorize("organizer", "admin"), updateEvent);
 router.patch(
-  "/:id",
+  "/:id/status",
   auth,
   authorize("organizer", "admin"),
-  updateEvent,
+  updateEventStatus,
 );
-router.delete(
-  "/:id",
-  auth,
-  authorize("organizer", "admin"),
-  deleteEvent,
-);
-router.all("/:id", methodNotAllowed(["PATCH", "DELETE"]));
+router.all("/:id/status", methodNotAllowed(["PATCH"]));
+router.all("/:id", methodNotAllowed(["GET", "HEAD", "PUT"]));
 
 export default router;
