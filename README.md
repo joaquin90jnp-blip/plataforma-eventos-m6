@@ -43,8 +43,8 @@ control de cupos y estrategias externas de Passport.
 ## Instalación
 
 ```bash
-git clone https://github.com/joaquin90jnp-blip/plataforma-eventos-m5.git
-cd plataforma-eventos-m5
+git clone https://github.com/joaquin90jnp-blip/plataforma-eventos-m6.git
+cd plataforma-eventos-m6
 npm install
 ```
 
