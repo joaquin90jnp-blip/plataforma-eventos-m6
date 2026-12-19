@@ -225,7 +225,10 @@ function assertPrice(value, { required = false } = {}) {
     if (required) throw httpError(400, "El precio es obligatorio");
     return;
   }
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw httpError(400, "El precio debe ser un número mayor o igual a 0");
+  }
+  if (value < 0) {
     throw httpError(400, "El precio no puede ser negativo");
   }
 }
@@ -331,7 +334,7 @@ export async function updateEvent(id, input, actor) {
   assertRequiredText(data, { partial: true });
   if (data.capacity !== undefined) assertCapacity(data.capacity);
   if (data.price !== undefined) assertPrice(data.price);
-  if (data.date !== undefined) data.date = parseDateInput(data.date);
+  if (data.date !== undefined) data.date = assertFutureDate(data.date);
 
   if (Object.keys(data).length === 0) {
     return toPublicEvent(event);

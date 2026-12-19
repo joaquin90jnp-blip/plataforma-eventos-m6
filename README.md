@@ -88,7 +88,7 @@ npm test
 ```
 
 Cubre salud y eventos, validación del puerto y de la conexión, JSON inválido,
-registro, login, JWT, cookie, ruta protegida y logout. Incluye 119 tests:
+registro, login, JWT, cookie, ruta protegida y logout. Incluye 120 tests:
 registro y normalización de email, duplicados y rol forzado, contraseña
 hasheada, login correcto e incorrecto, mensaje genérico de credenciales,
 cookie `HttpOnly`/`SameSite=Lax`/`Max-Age`, `/current` con y sin cookie, token
@@ -280,7 +280,7 @@ El campo `password` tiene `select: false` y el modelo elimina la contraseña en
 | `title`       | String   | Obligatorio, `trim`, entre 3 y 120 caracteres                  |
 | `description` | String   | Obligatorio, `trim`, máximo 2000 caracteres                    |
 | `category`    | String   | Obligatorio, `trim`, máximo 80 caracteres                      |
-| `date`        | Date     | Obligatorio; al crear no puede ser pasada                      |
+| `date`        | Date     | Obligatorio; no puede ser pasada al crear ni al actualizar     |
 | `location`    | String   | Obligatorio, `trim`, máximo 200 caracteres                     |
 | `capacity`    | Number   | Obligatorio, entero mayor a 0 (`capacity > 0`)                 |
 | `price`       | Number   | `>= 0`; por defecto `0`                                        |
@@ -318,7 +318,8 @@ protegen por rol y los controllers solo traducen HTTP.
   `>= 0`.
 - **Modificar (`PUT /:id`)**: solo el dueño o un `admin`. No se puede cambiar
   el `status` por esta vía (usar `PATCH /:id/status`); si el body repite el
-  estado actual se ignora. El `organizer` nunca se cambia.
+  estado actual se ignora. El `organizer` nunca se cambia. Si se envía una
+  fecha pasada, `capacity <= 0` o `price < 0`, responde `400`.
 - **Cambiar estado (`PATCH /:id/status`)**: solo el dueño o un `admin`.
   Transiciones permitidas:
   - `draft` → `published` | `cancelled`

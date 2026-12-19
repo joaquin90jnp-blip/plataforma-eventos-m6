@@ -236,6 +236,27 @@ describe("PUT /api/events/:id (propiedad y roles)", () => {
     assert.equal(anonymous.status, 401);
   });
 
+  it("rechaza fecha pasada, capacidad 0 y precio inválido al modificar", async () => {
+    const { agent } = await createSession("organizer", "owner@mail.com");
+    const created = await agent.post("/api/events").send(validEvent);
+    const id = created.body.payload.id;
+
+    for (const payload of [
+      { date: daysFromNow(-1) },
+      { capacity: 0 },
+      { price: -5 },
+      { price: "gratis" },
+    ]) {
+      const res = await agent.put(`/api/events/${id}`).send(payload);
+      assert.equal(res.status, 400, JSON.stringify(payload));
+      assert.equal(res.body.status, "error", JSON.stringify(payload));
+    }
+
+    const stored = await Event.findById(id);
+    assert.equal(stored.capacity, validEvent.capacity);
+    assert.equal(stored.price, validEvent.price);
+  });
+
   it("no permite cambiar el estado por PUT", async () => {
     const { agent } = await createSession("organizer", "owner@mail.com");
     const created = await agent.post("/api/events").send(validEvent);
